@@ -84,6 +84,9 @@ input.w60{width:70px} input.w90{width:96px}
 .gantt td.lab{padding:2px 8px;text-align:left;white-space:nowrap;font:500 12px var(--f-body);position:sticky;left:0;background:var(--panel);z-index:1}
 .gantt td.cell{cursor:pointer;background:var(--soft)}
 .gantt td.cell.on{background:var(--slate-2);color:var(--panel)}
+.gantt td.hcell{cursor:text}.gantt td.hcell input{width:30px;border:0;background:transparent;color:inherit;font:inherit;text-align:center;padding:0;height:22px}
+.gantt td.effko{background:var(--warn-bg);color:var(--warn);font-weight:600}
+.oa.nh{opacity:.75}
 .gantt td.rl{height:14px;font-size:9.5px;color:var(--good);background:var(--panel)}
 .gantt td.rl.on{background:var(--good-bg)}
 .gantt th{font-size:9.5px;padding:2px 0;text-align:center;writing-mode:vertical-rl;transform:rotate(180deg);height:66px;position:static;white-space:nowrap}
@@ -438,7 +441,7 @@ function compute(){
   // 6) tâches
   const taches=S.taches.map(t=>{let hv=0,dsv=0;const al=allocOf(t);
     for(const a of al){const k=up(a.c);hv+=(hDev.get(k)||0)*a.p/100;dsv+=(moDev.get(k)||0)*a.p/100}
-    const plan=S.p0[t.code]||{};let hp0=0;for(const d in plan)hp0+=num(plan[d])*HJ;
+    const plan=S.p0[t.code]||{};let hp0=0;for(const d in plan)hp0+=num(plan[d])*(P.p0h?1:HJ);
     let hr=0,cr=0;const rday={};for(const x of pt)if(up(x.p.tache)===up(t.code)){hr+=num(x.p.h);cr+=x.cout;rday[x.p.date]=(rday[x.p.date]||0)+num(x.p.h)}
     const av=num(S.avct[t.code]);const hfin=av>0?hr/av:null;
     return {t,al,zone:num(t.zone),hv,dsv,heq:hv/EFF,jeq:hv/EFF/HJ,hp0,dsp0:hp0*THM,hr,cr,rday,av,hfin}});
@@ -552,6 +555,7 @@ document.addEventListener('change',e=>{
   if(el.dataset.t==='nomen'){const [code,f]=p.split('|');S.nomen[code]=S.nomen[code]||{};if(el.value===''){delete S.nomen[code][f]}else S.nomen[code][f]=num(el.value);}
   else if(el.dataset.t==='consult'){const [code,i]=p.split('|');S.consult[code]=S.consult[code]||[null,null,null];S.consult[code][+i]=el.value===''?null:num(el.value)}
   else if(el.dataset.t==='avct'){S.avct[p]=el.value===''?0:num(el.value)/100}
+  else if(el.dataset.t==='p0h'){const [tc,d]=p.split('|');S.p0[tc]=S.p0[tc]||{};const v=el.value===''?0:num(el.value);if(v)S.p0[tc][d]=v;else delete S.p0[tc][d]}
   else setPath(p,v);
   save();rerender();
 });
@@ -585,6 +589,13 @@ document.addEventListener('click',e=>{
     delTache:()=>S.taches.splice(+x.i,1),
     cell:()=>{const t=x.t,d=x.d;S.p0[t]=S.p0[t]||{};const cur=num(S.p0[t][d]);const nx=cur>=4?0:cur+1;if(nx)S.p0[t][d]=nx;else delete S.p0[t][d]},
     clearPlan:()=>{delete S.p0[x.t]},
+    p0Mode:()=>{const HJ=num(S.params.hj)||7;const toH=!S.params.p0h;for(const t in S.p0)for(const d in S.p0[t]){const v=num(S.p0[t][d]);S.p0[t][d]=toH?v*HJ:Math.round(v/HJ*100)/100}S.params.p0h=toH},
+    autoP0:()=>{if(x.confirm!=='1'){b.dataset.confirm='1';b.textContent='Confirmer : remplace tout le planning';return 'skip'}
+      const HJ=num(S.params.hj)||7,EFF=num(S.params.eff)||1,cap=HJ*EFF;const days=workdays(S.params.debut||'2026-09-28',400);
+      S.p0={};S.params.p0h=true;let di=0,left=cap;
+      for(const tk of C.taches){let h=Math.round(tk.hv*2)/2;if(h<=0)continue;const code=tk.t.code;S.p0[code]={};
+        while(h>0.001){const put=Math.min(h,left);const d=days[di];S.p0[code][d]=Math.round(((S.p0[code][d]||0)+put)*100)/100;h-=put;left-=put;if(left<=0.001){di++;left=cap}}}
+      toast('Planning recalculé : '+EFF+' compagnons tous les jours ('+f1.format(cap)+' h par jour).')},
     addPt:()=>{const last=S.pointage[S.pointage.length-1]||{};S.pointage.push({tache:last.tache||'',sal:'',date:last.date||'',h:num(S.params.hj)})},
     delPt:()=>S.pointage.splice(+x.i,1),
     dupPt:()=>{const p=S.pointage[+x.i];S.pointage.splice(+x.i+1,0,{...p,sal:''})},
@@ -974,10 +985,10 @@ const HELP={
   f:["H vendues tâche = Σ heures des ouvrages","Durée équipe (h) = H vendues ÷ effectif","Jours équipe = H équipe ÷ heures par jour"],
   j:"« Une tâche doit être quantifiable, mesurable et localisable. Je découpe dès qu’un ouvrage est trop gros, qu’il y a plusieurs phases ou plusieurs compétences. »"},
  planning:{q:"Le planning du Point 0 : le conducteur de travaux place ses équipes jour par jour. Les heures obtenues sont les heures Point 0, comparées ensuite aux heures vendues et aux heures réelles.",
-  c:["Clique sur une case pour mettre 1, 2, 3 ou 4 compagnons ce jour-là (5e clic = 0).","Les week-ends ne sont pas affichés.","La ligne verte sous chaque tâche montre les heures réellement pointées.","Compare « H vendues / H P0 / H réelles » à gauche de chaque tâche."],
-  f:["H Point 0 = Σ (compagnons du jour × heures par jour)","Effectif / jour = Σ des compagnons de toutes les tâches"],
+  c:["En heures (conseillé) : tape les heures de la tâche dans la case du jour ; « Planifier à effectif constant » enchaîne les tâches avec le même nombre de compagnons tous les jours.","En compagnons : clique sur une case pour mettre 1, 2, 3 ou 4 compagnons ce jour-là (5e clic = 0).","Les week-ends ne sont pas affichés.","La ligne verte sous chaque tâche montre les heures réellement pointées.","Compare « H vendues / H P0 / H réelles » à gauche de chaque tâche."],
+  f:["En heures : H Point 0 = Σ des heures saisies","En compagnons : H Point 0 = Σ (compagnons du jour × heures par jour)","Effectif / jour = heures du jour ÷ heures par jour (surligné s’il s’écarte de l’effectif des Paramètres)"],
   j:"« Le Point 0 est calculé en déboursé sec uniquement, sans frais généraux ni bénéfice : c’est mon budget de référence pour piloter le chantier. »"},
- nomen:{q:"La nomenclature liste toutes les quantités de matériaux et de matériel à acheter pour le chantier, puis le Point 0 les optimise : conditionnements, variantes, meilleur prix fournisseur.",
+ nomen:{q:"La nomenclature liste toutes les quantités de matériaux et de matériel à acheter pour le chantier, puis le Point 0 les optimise : conditionnements, variantes, meilleur prix fournisseur. L’onglet 3 donne la date limite de commande de chaque article à partir de son délai d’appro et du planning.",
   c:["Les quantités vendues se calculent toutes seules depuis le devis et les SDP.","U/cond. : saisis le conditionnement (ex. 36 ml par botte) pour arrondir la commande.","Qté forcée : pour une variante (ex. remplacer une tuile par une autre) ou une quantité imposée.","Saisis les prix reçus des 3 fournisseurs : le moins cher devient le PU Point 0."],
   f:["Qté vendue = Σ qté ouvrage × qté par unité × coef de perte","Nb cond. = arrondi supérieur (Qté ÷ U/cond.)","DS P0 = Qté P0 × meilleur PU","Écart V − P0 = DS vendu − DS P0 (gain d’achat)"],
   j:"« En consultant plusieurs fournisseurs et en regroupant les commandes, je baisse le coût matériaux par rapport au prix moyen du devis. »"},
@@ -1120,7 +1131,7 @@ function ctrlPanel(){const {seuil,tot,rows}=ctrlRows();const idx=c=>S.sdp.findIn
 VIEWS.nomen=()=>{const F=S.fournisseurs;const rows=C.nomen.filter(x=>x.qv>0||x.forced||x.cs.some(p=>p>0));
   const sm=f=>rows.reduce((s,x)=>s+f(x),0);const tab=UI.nomTab;
   const id=k=>k.replace(/\W/g,'_');
-  const tabs=`<div class="tabs" role="tablist"><button role="tab" data-act="ui" data-k="nomTab" data-v="qte" aria-selected="${tab==='qte'}"><b>1</b> Quantités à commander</button><button role="tab" data-act="ui" data-k="nomTab" data-v="prix" aria-selected="${tab==='prix'}"><b>2</b> Prix fournisseurs</button></div>`;
+  const tabs=`<div class="tabs" role="tablist"><button role="tab" data-act="ui" data-k="nomTab" data-v="qte" aria-selected="${tab==='qte'}"><b>1</b> Quantités à commander</button><button role="tab" data-act="ui" data-k="nomTab" data-v="prix" aria-selected="${tab==='prix'}"><b>2</b> Prix fournisseurs</button><button role="tab" data-act="ui" data-k="nomTab" data-v="delai" aria-selected="${tab==='delai'}"><b>3</b> Délais et dates de commande</button></div>`;
   const kp=`<div class="kpis"><div class="kpi"><div class="l">Matériaux et matériel · devis</div><div class="v">${eur(sm(x=>x.dsv))}</div><div class="s">prix moyens de la bibliothèque</div></div><div class="kpi"><div class="l">Après préparation (Point 0)</div><div class="v">${eur(sm(x=>x.ds0))}</div><div class="s">quantités commandées × meilleur prix</div></div><div class="kpi"><div class="l">Gain d’achat</div><div class="v">${sg(sm(x=>x.dsv-x.ds0),eur)}</div><div class="s">${pct(sm(x=>x.dsv)?sm(x=>x.dsv-x.ds0)/sm(x=>x.dsv):0)} du budget matériaux</div></div></div>`;
   let body;
   if(tab==='qte'){
@@ -1132,6 +1143,7 @@ VIEWS.nomen=()=>{const F=S.fournisseurs;const rows=C.nomen.filter(x=>x.qv>0||x.f
       <td><input id="nq_${id(k)}" data-b="${esc(k)}|q0" data-t="nomen" class="num w90 ${x.forced?'set':''}" value="${n.q0??''}" placeholder="${f3.format(auto)}"></td>
       <td class="n${dx}">${x.nb??''}</td><td class="n${dx}">${f3.format(x.puv)}</td><td class="n${dx}">${eur(x.dsv)}</td><td class="n">${f3.format(x.pu0)} €<div class="sub">${esc(x.four)}</div></td><td class="n strong">${eur(x.ds0)}</td><td class="n">${sg(x.dsv-x.ds0,eur)}</td></tr>`}).join('')}
     <tr class="tot"><td>Total</td><td colspan="3"></td><td class="${dx.trim()}"></td><td class="${dx.trim()}"></td><td class="n${dx}">${eur(sm(x=>x.dsv))}</td><td></td><td class="n">${eur(sm(x=>x.ds0))}</td><td class="n">${sg(sm(x=>x.dsv-x.ds0),eur)}</td></tr></tbody></table></div></div>`;
+  }else if(tab==='delai'){body=delaiPanel(rows,id);
   }else{
     body=`<div class="panel"><p class="explain">Tape les prix unitaires reçus de chaque fournisseur (laisse vide s’il n’a pas répondu). Le moins cher est surligné et devient automatiquement le <b>prix retenu</b> du Point 0.</p>
     <div class="fourn">${F.map((f,i)=>`<label>Fournisseur ${i+1}${inp(`fournisseurs.${i}`,f)}</label>`).join('')}</div>
@@ -1142,6 +1154,24 @@ VIEWS.nomen=()=>{const F=S.fournisseurs;const rows=C.nomen.filter(x=>x.qv>0||x.f
       <td class="n strong">${eur(x.ds0)}</td><td class="n">${sg(x.dsv-x.ds0,eur)}</td></tr>`}).join('')}</tbody></table></div></div>`;
   }
   return head('Préparation','Nomenclature & achats','Ce qu’il faut acheter pour le chantier, et à quel prix.',tab==='qte'?detailBtn():'')+`<div class="stack">${kp}${tabs}${body}</div>`};
+
+/* ---- Délais d'appro : date limite de commande ---- */
+function addDaysISO(d,n){return iso(new Date(parseISO(d).getTime()+n*86400000))}
+function delaiPanel(rows,id){const artT=new Map();
+  for(const tk of C.taches)for(const a of tk.al){const o=S.sdp.find(s=>up(s.code)===up(a.c));if(!o)continue;for(const l of o.lignes){const k=up(l.art);if(!k||k==='MO')continue;if(!artT.has(k))artT.set(k,new Set());artT.get(k).add(tk.t.code)}}
+  const first=tc=>{const pl=S.p0[tc]||{};const ds=Object.keys(pl).filter(d=>num(pl[d])>0).sort();return ds[0]||null};
+  const ach=new Map();for(const b of S.achats||[]){const k=up(b.art);if(!k||!b.date)continue;if(!ach.has(k)||b.date<ach.get(k))ach.set(k,b.date)}
+  const L=rows.map(x=>{const k=up(x.a.code);const n=S.nomen[x.a.code]||{};const ts=[...(artT.get(k)||[])];
+    const need=ts.map(first).filter(Boolean).sort()[0]||null;const del=n.delai===undefined||n.delai===null||n.delai===''?null:num(n.delai);
+    const lim=need&&del!==null?addDaysISO(need,-del):null;const cmd=ach.get(k)||null;
+    let st='';if(!need)st='<span class="pill w">Pas au planning</span>';else if(del===null)st='<span class="pill w">Délai à saisir</span>';else if(cmd)st=cmd<=lim?'<span class="pill ok">Commandé à temps</span>':'<span class="pill ko">Commandé en retard</span>';else st='<span class="pill w">À commander</span>';
+    return {x,k,n,ts,need,del,lim,cmd,st}}).sort((a,b)=>(a.lim||'9')<(b.lim||'9')?-1:1);
+  return `<div class="panel"><p class="explain">Pour chaque article, tape le <b>délai d’approvisionnement</b> du fournisseur (en jours calendaires, de la commande à la livraison sur chantier). L’appli cherche la première tâche du <b>planning Point 0</b> qui utilise l’article et en déduit la <b>date limite de commande</b> = date de besoin − délai. Si un achat est saisi, elle vérifie qu’il a été passé à temps. La liste est triée par date limite.</p>
+  <div class="scroll"><table class="tbl"><thead><tr><th>Article</th><th>Fournisseur retenu</th><th class="n">À commander</th><th class="n">Délai appro (j)</th><th>Tâches</th><th class="n">Besoin le</th><th class="n">Commander avant le</th><th class="n">Commandé le</th><th>État</th></tr></thead><tbody>
+  ${L.map(r=>`<tr><td class="des">${artCell(r.x.a,'')}</td><td>${esc(r.x.four)}</td><td class="n">${f3.format(r.x.q0)} <span class="u">${esc(r.x.a.u)}</span></td>
+  <td><input id="nd_${id(r.x.a.code)}" data-b="${esc(r.x.a.code)}|delai" data-t="nomen" class="num w60" value="${r.del===null?'':r.del}" placeholder="j"></td>
+  <td>${r.ts.map(c=>`<span class="chip">${esc(c)}</span>`).join(' ')||'<span class="mut">–</span>'}</td><td class="n">${r.need?frDate(r.need):'–'}</td><td class="n strong">${r.lim?frDate(r.lim):'–'}</td><td class="n">${r.cmd?frDate(r.cmd):'–'}</td><td>${r.st}</td></tr>`).join('')}
+  </tbody></table></div></div>`}
 
 /* ---- TB main-d'œuvre ---- */
 VIEWS.tbmo=()=>{const cols=['hv','dsv','hp0','dsp0','hr','cr'];
@@ -1257,8 +1287,8 @@ VIEWS.params=()=>{const P=S.params;const f=(lab,k,o={})=>`<label for="i_params_$
 /* ---- Ventilation : répartition en % ---- */
 VIEWS.ventil=()=>{const dl=`<datalist id="dlouv2">${C.repart.map(r=>`<option value="${esc(r.o.code)}">${esc(r.o.des)}</option>`).join('')}</datalist>`;
   const bad=C.repart.filter(r=>Math.abs(r.tot-100)>0.01);
-  const chipsOf=(x)=>x.al.map((a,ai)=>{const r=C.repart.find(q=>q.code===up(a.c));const tot=r?r.tot:0;const okk=Math.abs(tot-100)<0.01;
-    return `<span class="oa ${okk?'':'ko'}" title="${r?esc(r.o.des):'Ouvrage inconnu'}${okk?'':' · réparti à '+f1.format(tot)+' %'}"><b>${esc(a.c)}</b><input id="al_${x.i}_${ai}" data-b="${x.i}|${ai}" data-t="alloc" class="num pc" value="${String(a.p).replace('.',',')}" inputmode="decimal" aria-label="Part de l’ouvrage ${esc(a.c)} dans la tâche, en %">%<button class="x" data-act="delAlloc" data-i="${x.i}" data-a="${ai}" aria-label="Retirer ${esc(a.c)}">✕</button></span>`}).join('');
+  const chipsOf=(x)=>x.al.map((a,ai)=>{const r=C.repart.find(q=>q.code===up(a.c));const o0=C.ouv.get(up(a.c));const nh=!r&&o0&&!(o0.tps>0);const tot=r?r.tot:0;const okk=nh||Math.abs(tot-100)<0.01;
+    return `<span class="oa ${nh?'nh':(okk?'':'ko')}" title="${r?esc(r.o.des):(o0?esc(o0.des):'Ouvrage inconnu')}${nh?' · sans main-d’œuvre (0 h) : rien à répartir':(okk?'':' · réparti à '+f1.format(tot)+' % au total : il faut 100 %')}"><b>${esc(a.c)}</b><input id="al_${x.i}_${ai}" data-b="${x.i}|${ai}" data-t="alloc" class="num pc" value="${String(a.p).replace('.',',')}" inputmode="decimal" aria-label="Part de l’ouvrage ${esc(a.c)} dans la tâche, en %">%<button class="x" data-act="delAlloc" data-i="${x.i}" data-a="${ai}" aria-label="Retirer ${esc(a.c)}">✕</button></span>`}).join('');
   return head('Préparation','Ventilation des ouvrages en tâches','Range chaque ouvrage du devis dans une ou plusieurs tâches. Le % indique la part de l’ouvrage faite par la tâche.')+dl+
   `<div class="stack"><div class="cases">
    <div class="case"><b>1 ouvrage = 1 tâche</b><span>L’ouvrage est entièrement fait par une tâche : 100 %.</span><code>Tâche F : 1.4.5 → 100 %</code></div>
@@ -1277,13 +1307,16 @@ VIEWS.ventil=()=>{const dl=`<datalist id="dlouv2">${C.repart.map(r=>`<option val
 const LOGI_T={location:['Location de matériel','€ / jour'],livraison:['Livraison','€ / livraison'],cohabitation:['Cohabitation (autre entreprise)',''],autre:['Autre','€ / jour']};
 VIEWS.planning=()=>{const days=C.days;const today=new Date().toISOString().slice(0,10);
   const hdr=`<tr><th class="lab">Tâche · vendu / P0 / réel (h)</th>${days.map(d=>{const D=parseISO(d);return `<th title="${frDate(d)}" class="${wd(D)===0?'wk':''}" style="${d===today?'color:var(--tile)':''}">${JOURS[wd(D)]} ${d.slice(8,10)}/${d.slice(5,7)}</th>`}).join('')}</tr>`;
-  return head('Préparation','Planning Point 0','Clique une case pour mettre 1, 2, 3, 4 compagnons puis 0. En bas : la logistique (locations, livraisons, cohabitation).')+
-  `<div class="stack"><div class="kpis"><div class="kpi"><div class="l">Heures vendues</div><div class="v">${h2(C.G.hv)}</div></div><div class="kpi"><div class="l">Heures Point 0</div><div class="v">${h2(C.G.hp0)}</div><div class="s">${sg(C.G.hv-C.G.hp0,h2)} h vs vendu</div></div><div class="kpi"><div class="l">Logistique Point 0</div><div class="v">${eur(C.logiTot)}</div><div class="s">locations + livraisons (ajouté au DS matériel P0)</div></div></div>
+  const PH=!!S.params.p0h,CAP=C.HJ*C.EFF;
+  const modeBar=`<div class="panel"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><div class="note" style="margin:0">${PH?`Planning <b>en heures</b> : tape les heures de la tâche dans la case du jour. Effectif constant visé : <b>${C.EFF} compagnons × ${f1.format(C.HJ)} h = ${f1.format(CAP)} h par jour</b> (réglable dans Paramètres).`:'Planning en compagnons : clique une case pour mettre 1, 2, 3, 4 compagnons puis 0.'}</div><div class="row" style="gap:8px"><button class="btn sm" data-act="p0Mode">${PH?'Revenir en compagnons':'Passer en heures'}</button><button class="btn sm" data-act="autoP0">Planifier à effectif constant</button></div></div></div>`;
+  return head('Préparation','Planning Point 0',PH?'Les heures prévues par tâche et par jour. En bas : la logistique (locations, livraisons, cohabitation).':'Clique une case pour mettre 1, 2, 3, 4 compagnons puis 0. En bas : la logistique (locations, livraisons, cohabitation).')+
+  `<div class="stack">${modeBar}<div class="kpis"><div class="kpi"><div class="l">Heures vendues</div><div class="v">${h2(C.G.hv)}</div></div><div class="kpi"><div class="l">Heures Point 0</div><div class="v">${h2(C.G.hp0)}</div><div class="s">${sg(C.G.hv-C.G.hp0,h2)} h vs vendu</div></div><div class="kpi"><div class="l">Logistique Point 0</div><div class="v">${eur(C.logiTot)}</div><div class="s">locations + livraisons (ajouté au DS matériel P0)</div></div></div>
   <div class="panel"><div class="legend" style="margin-bottom:10px"><span><i style="background:var(--slate-2)"></i>Compagnons prévus</span><span><i style="background:var(--good-bg)"></i>Heures pointées</span><span><i style="background:var(--tile)"></i>Logistique</span><span>Démarrage : ${frDate(days[0])}</span></div><div class="scroll"><table class="gantt"><thead>${hdr}</thead><tbody>
   ${C.zones.map(z=>`<tr class="zone"><td class="lab">${ROMAN[z.zi]} · ${esc(z.z.label)}</td><td colspan="${days.length}"></td></tr>`+C.taches.filter(x=>x.zone===z.zi).map(x=>{const pl=S.p0[x.t.code]||{};
-    return `<tr><td class="lab"><b class="m">${esc(x.t.code)}</b> ${esc(x.t.label).slice(0,26)} <span class="note">${h2(x.hv)} / <b>${h2(x.hp0)}</b> / ${h2(x.hr)}</span></td>${days.map(d=>{const v=num(pl[d]);return `<td class="cell ${v?'on':''}" data-act="cell" data-t="${esc(x.t.code)}" data-d="${d}" title="${esc(x.t.code)} ${frDate(d)}">${v||''}</td>`}).join('')}</tr>
+    return `<tr><td class="lab"><b class="m">${esc(x.t.code)}</b> ${esc(x.t.label).slice(0,26)} <span class="note">${h2(x.hv)} / <b>${h2(x.hp0)}</b> / ${h2(x.hr)}</span></td>${days.map(d=>{const v=num(pl[d]);return PH?`<td class="cell hcell ${v?'on':''}"><input id="p0_${esc(x.t.code)}_${d}" data-b="${esc(x.t.code)}|${d}" data-t="p0h" inputmode="decimal" value="${v?String(v).replace('.',','):''}" title="${esc(x.t.code)} ${frDate(d)} : heures prévues" aria-label="${esc(x.t.code)} ${frDate(d)}"></td>`:`<td class="cell ${v?'on':''}" data-act="cell" data-t="${esc(x.t.code)}" data-d="${d}" title="${esc(x.t.code)} ${frDate(d)}">${v||''}</td>`}).join('')}</tr>
     <tr class="rlrow"><td class="lab"></td>${days.map(d=>{const v=x.rday[d]||0;return `<td class="rl ${v?'on':''}">${v?f1.format(v).replace(',0',''):''}</td>`}).join('')}</tr>`}).join('')).join('')}
-  <tr class="tot"><td class="lab">Effectif / jour</td>${days.map(d=>{let s=0;for(const t in S.p0)s+=num(S.p0[t][d]);return `<td>${s||''}</td>`}).join('')}</tr>
+  ${PH?`<tr class="tot"><td class="lab">Heures / jour</td>${days.map(d=>{let s=0;for(const t in S.p0)s+=num(S.p0[t][d]);return `<td>${s?f1.format(s).replace(',0',''):''}</td>`}).join('')}</tr>`:''}
+  <tr class="tot"><td class="lab">Effectif / jour${PH?' (h ÷ '+f1.format(C.HJ)+')':''}</td>${days.map(d=>{let s=0;for(const t in S.p0)s+=num(S.p0[t][d]);const e=PH?s/C.HJ:s;const off=s&&Math.abs(e-C.EFF)>0.01;return `<td class="${off?'effko':''}" title="${off?'Effectif différent de '+C.EFF:''}">${s?f1.format(e).replace(',0',''):''}</td>`}).join('')}</tr>
   <tr class="zone"><td class="lab">Logistique du chantier</td><td colspan="${days.length}"></td></tr>
   ${C.logi.map((x,li)=>`<tr><td class="lab"><span class="lt ${x.l.type}">${LOGI_T[x.l.type][0]}</span> ${esc(x.l.label||'').slice(0,24)} <span class="note">${x.n} j${x.cout?' · '+eur(x.cout):''}</span></td>${days.map(d=>`<td class="cell lg ${x.l.jours&&x.l.jours[d]?'on':''}" data-act="lcell" data-l="${li}" data-d="${d}" title="${esc(x.l.label||'')} ${frDate(d)}">${x.l.jours&&x.l.jours[d]?'●':''}</td>`).join('')}</tr>`).join('')}
   </tbody></table></div></div>
