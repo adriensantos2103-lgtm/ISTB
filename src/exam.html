@@ -413,7 +413,8 @@ function compute(){
   for(const z of zones){for(const r of z.lignes){r.pvu=r.o?r.o.pv:0;r.pv=r.q*r.pvu;r.pvuc=Math.round(r.pvu*100)/100;r.pvc=Math.round(r.q*r.pvuc*100)/100;
       r.rat={pmo:r.ds?r.mo/r.ds:0,hu:r.o?r.o.tps:0,dsu:r.o?r.o.ds:0,pvu:r.pvu,pvh:r.h?r.pv/r.h:0};z.t.pv+=r.pv;z.t.pvc+=r.pvc}
     R.pv+=z.t.pv;R.pvc+=z.t.pvc;const s=num(z.z.surface),t=z.t;
-    t.ratios={pmo:t.ds?t.mo/t.ds:0,pmat:t.ds?(t.mtx+t.mtl)/t.ds:0,pvm2:s?t.pv/s:0,hch:THM?t.mo/THM:0,jo:t.h/HJ,joe:t.h/HJ/EFF,hm2:s?t.h/s:0,pvj:t.h?t.pv/(t.h/HJ):0}}
+    const hm=z.lignes.reduce((a,r)=>a+(r.o&&/^m(²|2)$/i.test(String(r.o.u).trim())?r.h:0),0);
+    t.ratios={pmo:t.ds?t.mo/t.ds:0,pmat:t.ds?(t.mtx+t.mtl)/t.ds:0,pvm2:s?t.pv/s:0,hch:THM?t.mo/THM:0,jo:t.h/HJ,joe:t.h/HJ/EFF,hm2:s?t.h/s:0,hm2u:s?hm/s:0,pvj:t.h?t.pv/(t.h/HJ):0}}
   R.devisHT=R.pvc;R.tva=Math.round(R.devisHT*num(P.tva)*100)/100;R.ttc=R.devisHT+R.tva;
   // 3) ventilation (1 ouvrage = 1 tâche, 1 ouvrage réparti sur plusieurs tâches, plusieurs ouvrages dans 1 tâche)
   const allocTot=new Map(), allocTasks=new Map();
@@ -961,7 +962,7 @@ const HELP={
   f:["DS MO unitaire = heures/unité × THM","DS matériaux unitaire = Σ PU × perte × qté/unité","DS unitaire = DS MO + DS matériaux + DS matériel","PV unitaire = DS unitaire selon la méthode de prix"],
   j:"« Le SDP me donne un prix justifié ligne par ligne : je sais exactement ce que contient chaque euro du devis. »"},
  devis:{q:"Le devis estimatif chiffre le chantier en interne : pour chaque ouvrage, la quantité métrée, les heures, les déboursés et le prix de vente. Il est découpé en zones (bâtiments, parties de toiture).",
-  c:["Une zone = un bâtiment ou une partie de l’ouvrage (renseigne sa surface pour les ratios).","Pour chaque ligne : le code de l’ouvrage (tiré des SDP) et la quantité métrée.","Tout le reste se calcule : heures, DS MO, matériaux, matériel, PV.","Vérifie les ratios sous chaque zone : % MO, PV/m², H/m², jours."],
+  c:["Une zone = un bâtiment ou une partie de l’ouvrage (renseigne sa surface pour les ratios).","Pour chaque ligne : le code de l’ouvrage (tiré des SDP) et la quantité métrée.","Tout le reste se calcule : heures, DS MO, matériaux, matériel, PV.","Vérifie les ratios sous chaque zone : % MO, PV/m², H/m² des ouvrages au m² (les forfaits, ml et unités faussent le H/m² total), jours.","Contrôle les gros postes avec leurs fourchettes repères (tableau en bas du devis)."],
   f:["Heures = Qté × Tps U","DS MO = Qté × DS MO unitaire","DS = DS MO + DS Mtx + DS Mtl","PV HT = Qté × PV unitaire","DT = DS + frais de chantier","Ratios : % MO = DS MO ÷ DS ; PV/m² ; H/m² ; jours = H ÷ h par jour"],
   j:"« Je contrôle la cohérence de mon chiffrage avec les ratios : % de main-d’œuvre, prix au m², heures au m², et je les compare à nos chantiers précédents. »"},
  client:{q:"Le document envoyé au client. Il reprend les ouvrages, les quantités et les prix de vente, mais jamais les déboursés ni la marge.",
@@ -1086,7 +1087,34 @@ VIEWS.devis=()=>{const R=C.R;const dl=`<datalist id="dlouv">${S.sdp.map(o=>`<opt
   ${z.lignes.map((r,li)=>`<tr><td>${inp(`zones.${z.zi}.lignes.${li}.code`,r.code,{cls:'code',list:'dlouv'})}</td><td class="des">${ouvCell(r)}</td><td>${inp(`zones.${z.zi}.lignes.${li}.q`,r.q,{n:true,cls:'w90'})}</td><td class="mut">${r.o?esc(r.o.u):''}</td><td class="n${dx}">${r.o?h2(r.o.tps):''}</td><td class="n">${h2(r.h)}</td><td class="n${dx}">${eur(r.mo)}</td><td class="n${dx}">${eur(r.mtx)}</td><td class="n${dx}">${eur(r.mtl)}</td><td class="n">${eur(r.ds)}</td><td class="n${dx}">${eur(r.pvu)}</td><td class="n strong">${eur(r.pv)}</td><td class="n${dx}">${r.o?pct(r.rat.pmo):''}</td><td class="n${dx}">${r.h?eur(r.rat.pvh):''}</td><td>${r.st&&r.st!=='OK'?st(r.st):''}</td><td><button class="x" data-act="delZoneLine" data-z="${z.zi}" data-l="${li}" aria-label="Supprimer la ligne">✕</button></td></tr>`).join('')}
   <tr class="tot"><td colspan="2">Total ${ROMAN[z.zi]}</td><td></td><td></td><td class="${dx.trim()}"></td><td class="n">${h2(z.t.h)}</td><td class="n${dx}">${eur(z.t.mo)}</td><td class="n${dx}">${eur(z.t.mtx)}</td><td class="n${dx}">${eur(z.t.mtl)}</td><td class="n">${eur(z.t.ds)}</td><td class="${dx.trim()}"></td><td class="n">${eur(z.t.pv)}</td><td class="n${dx}">${pct(z.t.ratios.pmo)}</td><td class="n${dx}">${z.t.h?eur(z.t.pv/z.t.h):''}</td><td colspan="2"></td></tr></tbody></table></div>
   <div class="zf"><button class="btn sm" data-act="addZoneLine" data-z="${z.zi}">+ Ajouter un ouvrage</button>
-  <div class="ratios"><span><em>% MO</em><b>${pct(z.t.ratios.pmo)}</b></span><span><em>PV / m²</em><b>${eur(z.t.ratios.pvm2)}</b></span><span><em>H / m²</em><b>${h2(z.t.ratios.hm2)}</b></span><span><em>Jours équipe</em><b>${h2(z.t.ratios.joe)}</b></span><span class="${dx.trim()}"><em>% Mtx+Mtl</em><b>${pct(z.t.ratios.pmat)}</b></span><span class="${dx.trim()}"><em>Jours ouvriers</em><b>${h2(z.t.ratios.jo)}</b></span><span class="${dx.trim()}"><em>PV / jour / salarié</em><b>${eur(z.t.ratios.pvj)}</b></span></div></div></section>`).join('')}</div>`};
+  <div class="ratios"><span><em>% MO</em><b>${pct(z.t.ratios.pmo)}</b></span><span><em>PV / m²</em><b>${eur(z.t.ratios.pvm2)}</b></span><span title="Heures des seuls ouvrages vendus au m², divisées par la surface de la zone : c’est le vrai ratio de pose."><em>H / m² (ouvrages au m²)</em><b>${h2(z.t.ratios.hm2u)}</b></span><span title="Toutes les heures de la zone (installation, ml, unités, forfaits compris) divisées par la surface : repère global, pas un ratio de pose."><em>H totales / m²</em><b>${h2(z.t.ratios.hm2)}</b></span><span><em>Jours équipe</em><b>${h2(z.t.ratios.joe)}</b></span><span class="${dx.trim()}"><em>% Mtx+Mtl</em><b>${pct(z.t.ratios.pmat)}</b></span><span class="${dx.trim()}"><em>Jours ouvriers</em><b>${h2(z.t.ratios.jo)}</b></span><span class="${dx.trim()}"><em>PV / jour / salarié</em><b>${eur(z.t.ratios.pvj)}</b></span></div></div></section>`).join('')}${ctrlPanel()}</div>`};
+
+/* ---- Ratios de contrôle des gros postes ---- */
+function parseFourch(s){if(s===null||s===undefined||String(s).trim()==='')return null;const m=String(s).replace(/\s/g,'').replace(/à/g,'-').replace(/–/g,'-').split('-').map(x=>x===''?NaN:num(x));
+  if(m.length===1&&isFinite(m[0]))return [m[0],m[0]];if(m.length>=2&&isFinite(m[0])&&isFinite(m[1]))return [Math.min(m[0],m[1]),Math.max(m[0],m[1])];return null}
+function ctrlEtat(v,f){if(!f)return '';if(v<f[0]*0.999)return 'bas';if(v>f[1]*1.001)return 'haut';return 'ok'}
+function ctrlRows(){const R=C.R;const P=S.params;const seuil=(P.seuilGros===undefined||P.seuilGros===null||P.seuilGros==='')?3:num(P.seuilGros);
+  const m=new Map();for(const z of C.zones)for(const r of z.lignes){if(!r.o||!r.code)continue;const k=up(r.code);const x=m.get(k)||{code:r.o.code,o:r.o,q:0,h:0,mo:0,ds:0,pv:0};x.q+=r.q;x.h+=r.h;x.mo+=r.mo;x.ds+=r.ds;x.pv+=r.pv;m.set(k,x)}
+  const tot=R.pv||0;const rows=[...m.values()].filter(x=>tot&&x.pv/tot*100>=seuil).sort((a,b)=>b.pv-a.pv);
+  return {seuil,tot,rows}}
+function ctrlPanel(){const {seuil,tot,rows}=ctrlRows();const idx=c=>S.sdp.findIndex(o=>up(o.code)===up(c));
+  const part=rows.reduce((s,x)=>s+x.pv,0);
+  const pill=(c,l)=>`<span class="pill ${c}">${esc(l)}</span>`;
+  const body=rows.map(x=>{const i=idx(x.code);const so=S.sdp[i]||{};const hu=x.q?x.h/x.q:0,pvu=x.q?x.pv/x.q:0;
+    const fh=parseFourch(so.rh),fp=parseFourch(so.rpv);const eh=ctrlEtat(hu,fh),ep=ctrlEtat(pvu,fp);
+    const al=[];if(!x.h)al.push(pill('w','Aucune heure'));
+    if(eh==='bas'&&x.h)al.push(pill('ko','Heures trop basses'));if(eh==='haut')al.push(pill('ko','Heures trop hautes'));
+    if(ep==='bas')al.push(pill('ko','Prix trop bas'));if(ep==='haut')al.push(pill('ko','Prix trop haut'));
+    if(!al.length&&(fh||fp))al.push(pill('ok','Dans la fourchette'));
+    if(!fh&&!fp)al.push(pill('w','Repère à saisir'));
+    return `<tr><td>${esc(x.code)}</td><td class="des">${esc(x.o.des)}</td><td class="n">${f2.format(x.q)} ${esc(x.o.u)}</td><td class="n">${pct(tot?x.pv/tot:0)}</td>
+    <td class="n strong">${h2(hu)}</td><td>${i<0?'':inp('sdp.'+i+'.rh',so.rh,{cls:'w90',ph:'0,15-0,25'})}</td>
+    <td class="n strong">${eur(pvu)}</td><td>${i<0?'':inp('sdp.'+i+'.rpv',so.rpv,{cls:'w90',ph:'20-35'})}</td>
+    <td class="n">${pct(x.ds?x.mo/x.ds:0)}</td><td>${al.join(' ')}</td></tr>`}).join('');
+  return `<section class="panel"><h2>Ratios de contrôle des gros postes</h2>
+  <p class="explain">Ouvrages qui pèsent au moins ${inp('params.seuilGros',seuil,{n:true,cls:'w90'})} % du prix de vente : ${rows.length} ouvrages, ${pct(tot?part/tot:0)} du devis. Compare les heures par unité et le prix de vente par unité à ta fourchette repère (chantiers précédents, ratios de l’entreprise). Tape la fourchette sous la forme « mini-maxi » : elle est gardée dans le sous-détail et resservira sur les prochains chantiers.</p>
+  <div class="scroll"><table class="tbl"><thead><tr><th>Code</th><th>Ouvrage</th><th class="n">Quantité</th><th class="n">Part du PV</th><th class="n">H / U</th><th>Repère H / U</th><th class="n">PV HT / U</th><th>Repère PV / U</th><th class="n">% MO</th><th>Contrôle</th></tr></thead><tbody>${body||'<tr><td colspan="10" class="mut">Aucun ouvrage au-dessus du seuil.</td></tr>'}</tbody></table></div></section>`}
+
 
 /* ---- Nomenclature : 2 onglets ---- */
 VIEWS.nomen=()=>{const F=S.fournisseurs;const rows=C.nomen.filter(x=>x.qv>0||x.forced||x.cs.some(p=>p>0));
